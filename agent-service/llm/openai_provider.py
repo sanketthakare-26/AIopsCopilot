@@ -148,3 +148,39 @@ class OpenAIProvider(BaseLLMProvider):
             "provider": "openai_mock",
             "status": "success"
         }
+
+    def generate_patch(self, prompt_system: str, prompt_user: str) -> str:
+        """
+        Calls OpenAI to generate a structured JSON code patch.
+        Returns raw LLM text response. Raises on unrecoverable API errors.
+        """
+        if not self.api_key or self.api_key.strip() == "" or self.api_key.startswith("mock_"):
+            if self.execution_mode == "mock":
+                # Return a safe mock patch JSON for testing
+                return '{"operation":"replace","old_code":"// placeholder","new_code":"// fixed placeholder","reason":"Mock patch for testing"}'
+            raise RuntimeError("OPENAI_NOT_CONFIGURED: OPENAI_API_KEY is missing or invalid.")
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": prompt_system},
+                {"role": "user",   "content": prompt_user},
+            ],
+            "temperature": 0.1,
+            # Use json_object response format only if supported by model
+        }
+
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                res = client.post("https://api.openai.com/v1/chat/completions", headers=headers, json=payload)
+                if res.status_code == 200:
+                    data = res.json()
+                    return data["choices"][0]["message"]["content"]
+                raise RuntimeError(f"OPENAI_HTTP_{res.status_code}: {res.text[:150]}")
+        except httpx.TimeoutException:
+            raise RuntimeError("OPENAI_TIMEOUT: Request timed out after 30s.")
+

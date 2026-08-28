@@ -10,6 +10,18 @@ class AgentTraceStep(TypedDict):
     duration_ms: float
     error: Optional[str]
 
+class PatchProposal(TypedDict):
+    """
+    Structured code patch proposal produced by the Fix-Suggester agent.
+    Consumed by the Executor to apply a deterministic change to the repository.
+    """
+    file: str              # Relative file path inside the repo, e.g. "backend/src/server.ts"
+    operation: str         # 'replace' | 'insert' | 'delete'
+    old_code: str          # Original code block (empty string for 'insert')
+    new_code: str          # Replacement code block (empty string for 'delete')
+    reason: str            # Human-readable explanation for the change
+    diff: Optional[str]    # Unified diff preview (optional, generated for display)
+
 class AgentState(TypedDict):
     """
     Strongly defined LangGraph Agent State shared across Detector, Root-Cause,
@@ -37,7 +49,10 @@ class AgentState(TypedDict):
     external_ai_result: Dict[str, Any] # Response from External LLM fallback if new incident
 
     # 5. Agent 3: Fix-Suggester Output
-    fix_suggestion: Dict[str, Any]     # Remediation plan, code changes, verification steps
+    fix_suggestion: Dict[str, Any]     # Full remediation payload (for MongoDB/UI display)
+    patch_proposal: Optional[PatchProposal]  # Machine-readable patch for the Executor
+    source_file_content: Optional[str] # Raw source code fetched from GitHub (None if unavailable)
+    patch_error_code: Optional[str]    # Set if source fetch/patch generation fails, e.g. 'GITHUB_NOT_CONFIGURED'
     confidence_score: float            # Overall confidence score (0 to 100)
     risk_level: str                    # Risk assessment ('low', 'medium', 'high', 'critical')
 
@@ -48,3 +63,4 @@ class AgentState(TypedDict):
 
     # 7. Agent Execution Trace Log
     agent_trace: List[AgentTraceStep]  # Chronological operational trace of agent decisions
+

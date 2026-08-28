@@ -1,16 +1,37 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
 export type IncidentStatus =
+  // Analysis pipeline states
   | 'new'
   | 'analyzing'
   | 'classified'
   | 'investigating'
+  // Approval workflow
   | 'pending_approval'
+  | 'WAITING_APPROVAL'
   | 'approved'
-  | 'executing'
-  | 'resolved'
+  | 'APPROVED'
   | 'rejected'
-  | 'failed';
+  // Executor granular stages
+  | 'executing'
+  | 'VALIDATING'
+  | 'FETCHING_SOURCE'
+  | 'CREATING_BRANCH'
+  | 'APPLYING_PATCH'
+  | 'COMMITTING'
+  | 'COMMIT_CREATED'
+  | 'CREATING_PR'
+  | 'PR_CREATED'
+  | 'TESTING'
+  | 'TEST_FAILED'
+  | 'DEPLOYING'
+  | 'VERIFYING'
+  // Terminal states
+  | 'resolved'
+  | 'RESOLVED'
+  | 'failed'
+  | 'FAILED'
+  | 'MANUAL_INTERVENTION_REQUIRED';
 
 export type IncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -95,6 +116,13 @@ export interface IIncident extends Document {
   created_at: Date;
   updated_at: Date;
   resolved_at?: Date;
+  // Executor diagnostic fields — populated on failure for precise debugging
+  executorErrorCode?: string;
+  executorErrorMessage?: string;
+  executorStage?: string;
+  githubResponseStatus?: number;
+  safeGithubResponse?: Record<string, any>;
+  commit_sha?: string;
 }
 
 const ConsoleErrorSchema = new Schema<IConsoleError>(
@@ -189,16 +217,16 @@ const IncidentSchema = new Schema<IIncident>(
     status: {
       type: String,
       enum: [
-        'new',
-        'analyzing',
-        'classified',
-        'investigating',
-        'pending_approval',
-        'approved',
-        'executing',
-        'resolved',
-        'rejected',
-        'failed',
+        // Analysis
+        'new', 'analyzing', 'classified', 'investigating',
+        // Approval
+        'pending_approval', 'WAITING_APPROVAL', 'approved', 'APPROVED', 'rejected',
+        // Executor stages
+        'executing', 'VALIDATING', 'FETCHING_SOURCE', 'CREATING_BRANCH',
+        'APPLYING_PATCH', 'COMMITTING', 'COMMIT_CREATED', 'CREATING_PR',
+        'PR_CREATED', 'TESTING', 'TEST_FAILED', 'DEPLOYING', 'VERIFYING',
+        // Terminal
+        'resolved', 'RESOLVED', 'failed', 'FAILED', 'MANUAL_INTERVENTION_REQUIRED',
       ],
       default: 'new',
       required: true,
@@ -288,6 +316,13 @@ const IncidentSchema = new Schema<IIncident>(
     resolved_at: {
       type: Date,
     },
+    // Executor diagnostic fields
+    executorErrorCode: { type: String, default: '' },
+    executorErrorMessage: { type: String, default: '' },
+    executorStage: { type: String, default: '' },
+    githubResponseStatus: { type: Number, default: 0 },
+    safeGithubResponse: { type: Schema.Types.Mixed, default: {} },
+    commit_sha: { type: String, default: '' },
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },

@@ -107,9 +107,28 @@ export async function createAlert(req: Request, res: Response, next: NextFunctio
         incident.risk_level = agentData.risk_level || 'low';
         incident.approval_status = agentData.approval_status || 'pending';
         incident.agent_trace = agentData.agent_trace || [];
-        
+
+        // Persist structured patch (PatchProposal) into patch_details for the Executor to consume
+        const patchProposal = agentData.patch_proposal;
+        if (patchProposal && patchProposal.file && patchProposal.old_code) {
+          incident.patch_details = {
+            file:      patchProposal.file,
+            operation: patchProposal.operation || 'replace',
+            old_code:  patchProposal.old_code,
+            new_code:  patchProposal.new_code,
+            reason:    patchProposal.reason,
+            diff:      patchProposal.diff,
+          };
+        }
+
         incident.status = 'pending_approval';
-        await createAuditRecord(incident.id, 'FIX_PROPOSED', 'info', `Fix proposed (Confidence: ${incident.confidence_score}%, Risk: ${incident.risk_level}). Awaiting human approval.`);
+        await createAuditRecord(
+          incident.id,
+          'FIX_PROPOSED',
+          'info',
+          `Fix proposed (Confidence: ${incident.confidence_score}%, Risk: ${incident.risk_level}, Patch: ${patchProposal ? 'AVAILABLE' : agentData.patch_error_code || 'NONE'}). Awaiting human approval.`
+        );
+
       } else {
         console.warn(`[Agent Service] Response status ${response.status}. Fallback mode applied.`);
         incident.status = 'classified';

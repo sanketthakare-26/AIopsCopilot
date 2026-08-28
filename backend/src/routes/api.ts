@@ -27,6 +27,7 @@ import {
   listGitHubCredentials,
   deleteGitHubCredential,
 } from '../controllers/credentialController.js';
+import { getRepositoryFile } from '../controllers/fileController.js';
 
 const router = Router();
 
@@ -65,5 +66,10 @@ router.get('/projects/:id', getProjectById);
 router.put('/projects/:id', updateProject);
 router.delete('/projects/:id', deleteProject);
 router.post('/projects/:id/analyze', analyzeProject);
+
+// ── Internal Agent-Service Bridge (localhost only) ───────────────────────────
+// Used by the Fix-Suggester agent to fetch real source files for patch generation.
+// Protected by x-internal-api-key header (set INTERNAL_API_KEY env var).
+router.post('/internal/file-content', getRepositoryFile);
 
 export default router;

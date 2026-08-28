@@ -29,3 +29,17 @@ class BaseLLMProvider(ABC):
         }
         """
         pass
+
+    @abstractmethod
+    def generate_patch(self, prompt_system: str, prompt_user: str) -> str:
+        """
+        Calls the LLM with a system + user prompt and returns the raw text response.
+        Used by the Fix-Suggester to obtain a structured JSON patch.
+
+        Returns:
+          - A raw string containing the LLM's response (should be valid JSON).
+          - The string "NO_PATCH_POSSIBLE" if the LLM determines no patch can be made.
+          - Raises an exception on API errors.
+        """
+        pass
+

@@ -6,7 +6,7 @@ import {
   ArrowLeft, Globe, Hash, Terminal, WifiOff, Camera, AlertCircle,
   Cpu, Database, Sparkles, Wrench, ShieldCheck, CheckCircle2,
   Clock, FileCode, Layers, Search, GitPullRequest, GitBranch,
-  XCircle, CheckCircle, ListChecks
+  XCircle, CheckCircle, ListChecks, AlertTriangle
 } from 'lucide-react';
 
 interface IncidentDetailProps {
@@ -253,8 +253,8 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
         </button>
       </div>
 
-      {/* HUMAN APPROVAL ACTION BANNER (When status === pending_approval) */}
-      {incident.status === 'pending_approval' && (
+      {/* HUMAN APPROVAL ACTION BANNER */}
+      {(incident.status === 'pending_approval' || incident.status === 'WAITING_APPROVAL') && (
         <div className="glass-panel p-6 rounded-2xl border border-amber-500/50 bg-amber-950/20 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center space-x-2 text-amber-400 font-bold text-base">
@@ -262,7 +262,10 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
               <span>HUMAN APPROVAL REQUIRED</span>
             </div>
             <p className="text-xs text-slate-300">
-              The AI Fix-Suggester has generated a remediation proposal with <span className="text-cyan-400 font-mono font-bold">{confidenceScore}% confidence</span>. Review the proposed diff below and approve to trigger feature branch creation, patch commit, and Pull Request submission.
+              The AI Fix-Suggester has generated a remediation proposal with <span className="text-cyan-400 font-mono font-bold">{confidenceScore}% confidence</span>.
+              {fixSuggestion.patch_available
+                ? <> A <span className="text-emerald-400 font-semibold">real code patch</span> has been generated from the actual source file. Review the diff below and approve.</>  
+                : <> <span className="text-amber-400 font-semibold">Note:</span> No deterministic patch is available ({fixSuggestion.patch_error_code || 'unknown reason'}). Approving will mark this for manual SRE follow-up.</>}
             </p>
           </div>
 
@@ -283,6 +286,45 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
               <CheckCircle className="w-4 h-4" />
               <span>APPROVE REMEDIATION</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* EXECUTOR FAILURE DIAGNOSTIC CARD */}
+      {(incident.status === 'FAILED' || incident.status === 'failed' || incident.status === 'MANUAL_INTERVENTION_REQUIRED') && incident.executorErrorCode && (
+        <div className="glass-panel p-6 rounded-2xl border border-rose-500/50 bg-rose-950/10 space-y-4">
+          <div className="flex items-start space-x-3">
+            <AlertTriangle className="w-5 h-5 text-rose-400 mt-0.5 flex-shrink-0" />
+            <div className="space-y-1 flex-1">
+              <h3 className="font-bold text-rose-300 text-base">Executor Failure Diagnostic</h3>
+              <p className="text-xs text-slate-400">
+                The executor stopped at stage <span className="text-amber-400 font-mono font-semibold">{incident.executorStage}</span>.
+                Review the details below to understand what prevented automated remediation.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-mono rounded-full whitespace-nowrap">
+              {incident.executorErrorCode}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 font-mono text-xs">
+            <div className="p-4 bg-slate-950 rounded-xl border border-rose-500/20 space-y-2">
+              <span className="text-slate-500 uppercase tracking-wider block">Stage Failed</span>
+              <span className="text-amber-300 font-bold">{incident.executorStage || '—'}</span>
+            </div>
+            <div className="p-4 bg-slate-950 rounded-xl border border-rose-500/20 space-y-2">
+              <span className="text-slate-500 uppercase tracking-wider block">Error Code</span>
+              <span className="text-rose-300 font-bold">{incident.executorErrorCode || '—'}</span>
+            </div>
+          </div>
+
+          <div className="p-4 bg-slate-950 rounded-xl border border-rose-500/20 space-y-1 font-mono text-xs">
+            <span className="text-slate-500 uppercase tracking-wider block">Error Details</span>
+            <p className="text-rose-200 leading-relaxed">{incident.executorErrorMessage || 'No additional details available.'}</p>
+          </div>
+
+          <div className="p-3 bg-amber-950/20 border border-amber-500/20 rounded-xl text-xs text-amber-300">
+            <strong>Recommended Action:</strong> Review the audit log tab for the full execution trace. Fix the underlying configuration (GitHub credentials, repository structure, or patch) and re-submit the incident.
           </div>
         </div>
       )}
@@ -340,17 +382,29 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
                 <p className="text-[11px] text-slate-400">Risk: {incident.risk_level || 'low'}</p>
               </div>
 
-              <div className={`bg-slate-950/80 p-4 rounded-xl border space-y-2 ${incident.status === 'resolved' ? 'border-emerald-500/40' : 'border-slate-700'}`}>
+              <div className={`bg-slate-950/80 p-4 rounded-xl border space-y-2 ${
+                incident.status === 'RESOLVED' || incident.status === 'resolved'
+                  ? 'border-emerald-500/40'
+                  : incident.status === 'FAILED' || incident.status === 'failed' || incident.status === 'MANUAL_INTERVENTION_REQUIRED'
+                  ? 'border-rose-500/40 bg-rose-950/10'
+                  : ['executing','VALIDATING','FETCHING_SOURCE','CREATING_BRANCH','APPLYING_PATCH','COMMITTING','COMMIT_CREATED','CREATING_PR','PR_CREATED','TESTING','DEPLOYING','VERIFYING'].includes(incident.status)
+                  ? 'border-blue-500/40 bg-blue-950/10'
+                  : 'border-slate-700'
+              }`}>
                 <div className="flex items-center justify-between text-xs text-slate-400 font-mono">
                   <span className="flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" /> EXECUTOR</span>
-                  {incident.status === 'resolved' ? (
+                  {incident.status === 'RESOLVED' || incident.status === 'resolved' ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  ) : incident.status === 'FAILED' || incident.status === 'failed' || incident.status === 'MANUAL_INTERVENTION_REQUIRED' ? (
+                    <XCircle className="w-4 h-4 text-rose-400" />
                   ) : (
-                    <Clock className="w-4 h-4 text-amber-400 animate-pulse" />
+                    <Clock className="w-4 h-4 text-blue-400 animate-pulse" />
                   )}
                 </div>
-                <p className="text-xs font-bold text-slate-300 uppercase">{incident.status.replace('_', ' ')}</p>
-                <p className="text-[11px] text-slate-500">{incident.github_pr_url ? `PR #${incident.github_pr_number || 1}` : 'Human Review'}</p>
+                <p className="text-xs font-bold text-slate-300 uppercase">{incident.status.replace(/_/g, ' ')}</p>
+                <p className="text-[11px] text-slate-500">
+                  {incident.github_pr_url ? `PR #${incident.github_pr_number || 1}` : incident.executorStage || 'Awaiting Approval'}
+                </p>
               </div>
             </div>
           </div>
@@ -503,36 +557,76 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
       {/* CODE DIFF & PATCH TAB */}
       {activeTab === 'code_diff' && (
         <div className="glass-panel p-6 rounded-2xl border border-slate-800 bg-slate-900/60 space-y-4">
-          <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-            <FileCode className="w-5 h-5 text-cyan-400" />
-            Structured Code Patch & Unified Diff
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
+              <FileCode className="w-5 h-5 text-cyan-400" />
+              Structured Code Patch &amp; Unified Diff
+            </h3>
+            {fixSuggestion.patch_available !== undefined && (
+              <span className={`px-2.5 py-1 text-xs font-mono rounded-full border ${
+                fixSuggestion.patch_available
+                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                  : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+              }`}>
+                {fixSuggestion.patch_available ? '✓ REAL PATCH AVAILABLE' : '⚠ NO PATCH GENERATED'}
+              </span>
+            )}
+          </div>
+
+          {/* Patch error explanation */}
+          {!fixSuggestion.patch_available && fixSuggestion.patch_error_code && (
+            <div className="p-3 bg-amber-950/20 border border-amber-500/30 rounded-xl flex items-start gap-2 text-xs">
+              <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" />
+              <div>
+                <span className="text-amber-300 font-semibold font-mono">{fixSuggestion.patch_error_code}</span>
+                <p className="text-slate-400 mt-0.5">
+                  {fixSuggestion.patch_error_code === 'NO_PROJECT_ID_FOR_GITHUB_FETCH'
+                    ? 'No project is linked to this incident. Link a MonitoredProject with GitHub credentials to enable real patch generation.'
+                    : fixSuggestion.patch_error_code === 'GITHUB_NOT_CONFIGURED'
+                    ? 'The GitHub token is not configured for the linked project. Add a valid Personal Access Token in Project Settings.'
+                    : fixSuggestion.patch_error_code === 'SOURCE_FILE_NOT_FOUND'
+                    ? 'The target source file was not found in the repository. Verify the repository path and branch configuration.'
+                    : fixSuggestion.patch_error_code === 'LLM_NO_PATCH_METHOD'
+                    ? 'The configured LLM provider does not support patch generation yet.'
+                    : fixSuggestion.patch_error_code === 'PATCH_OLD_CODE_NOT_FOUND_IN_SOURCE'
+                    ? 'The AI-generated patch references code that no longer exists in the source file. The file may have been modified.'
+                    : 'Patch generation was blocked. Review the error code above for details.'}
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-3 font-mono text-xs">
             <div className="flex items-center justify-between text-slate-400">
-              <span>TARGET FILE: <strong className="text-cyan-400">{patchDetails.file || 'backend/src/config/db.ts'}</strong></span>
-              <span className="uppercase text-amber-400">{patchDetails.operation || 'REPLACE'}</span>
+              <span>TARGET FILE: <strong className="text-cyan-400">{(fixSuggestion.patch_details?.file || patchDetails.file) || 'Not determined'}</strong></span>
+              <span className="uppercase text-amber-400">{(fixSuggestion.patch_details?.operation || patchDetails.operation) || 'REPLACE'}</span>
             </div>
 
-            {patchDetails.diff ? (
-              <pre className="p-4 bg-slate-900 rounded-lg text-slate-300 overflow-x-auto text-[11px]">
-                {patchDetails.diff}
+            {(fixSuggestion.patch_details?.diff || patchDetails.diff) ? (
+              <pre className="p-4 bg-slate-900 rounded-lg text-slate-300 overflow-x-auto text-[11px] whitespace-pre">
+                {fixSuggestion.patch_details?.diff || patchDetails.diff}
               </pre>
-            ) : (
+            ) : (fixSuggestion.patch_details?.old_code || patchDetails.old_code) ? (
               <div className="space-y-2">
                 <div>
-                  <span className="text-rose-400 block text-[10px]">OLD CODE:</span>
-                  <pre className="p-3 bg-rose-950/30 text-rose-300 border border-rose-500/20 rounded-lg">
-                    {patchDetails.old_code || incident.suggested_fix || 'mongoose.connect(mongoURI);'}
+                  <span className="text-rose-400 block text-[10px]">OLD CODE (lines to replace):</span>
+                  <pre className="p-3 bg-rose-950/30 text-rose-300 border border-rose-500/20 rounded-lg overflow-x-auto">
+                    {fixSuggestion.patch_details?.old_code || patchDetails.old_code}
                   </pre>
                 </div>
                 <div>
-                  <span className="text-emerald-400 block text-[10px]">NEW PROPOSED CODE:</span>
-                  <pre className="p-3 bg-emerald-950/30 text-emerald-300 border border-emerald-500/20 rounded-lg">
-                    {patchDetails.new_code || incident.suggested_fix || 'mongoose.connect(mongoURI, { maxPoolSize: 50 });'}
+                  <span className="text-emerald-400 block text-[10px]">NEW CODE (replacement):</span>
+                  <pre className="p-3 bg-emerald-950/30 text-emerald-300 border border-emerald-500/20 rounded-lg overflow-x-auto">
+                    {fixSuggestion.patch_details?.new_code || patchDetails.new_code}
                   </pre>
                 </div>
               </div>
+            ) : (
+              <p className="text-slate-500 text-center py-4">
+                {fixSuggestion.patch_available === false
+                  ? 'No code patch was generated. See the error above for details.'
+                  : 'No diff data available yet. The patch will appear here once the Fix-Suggester agent completes.'}
+              </p>
             )}
           </div>
         </div>
@@ -551,17 +645,30 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({ incidentId, onBa
           ) : (
             <div className="space-y-2 font-mono text-xs">
               {auditLogs.map((log, idx) => (
-                <div key={idx} className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div key={idx} className={`p-3 bg-slate-950 border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  log.status === 'failed' ? 'border-rose-500/30' : log.status === 'success' ? 'border-slate-800' : 'border-slate-800'
+                }`}>
                   <div className="space-y-0.5">
                     <div className="flex items-center space-x-2">
-                      <span className="text-cyan-400 font-bold">{log.action}</span>
+                      <span className={`font-bold ${
+                        log.status === 'failed' ? 'text-rose-400' : log.status === 'success' ? 'text-cyan-400' : 'text-slate-400'
+                      }`}>{log.action}</span>
                       <span className="text-[10px] text-slate-500">by {log.actor}</span>
                     </div>
                     <p className="text-slate-300 text-[11px]">{log.details_summary}</p>
                   </div>
-                  <span className="text-[10px] text-slate-500 self-end sm:self-auto">
-                    {new Date(log.timestamp).toLocaleTimeString()}
-                  </span>
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${
+                      log.status === 'failed'
+                        ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                        : log.status === 'success'
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                        : 'bg-slate-500/10 text-slate-400 border-slate-500/30'
+                    }`}>{log.status}</span>
+                    <span className="text-[10px] text-slate-500">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>

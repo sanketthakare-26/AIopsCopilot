@@ -134,3 +134,34 @@ class GeminiProvider(BaseLLMProvider):
             "provider": "gemini_mock",
             "status": "success"
         }
+
+    def generate_patch(self, prompt_system: str, prompt_user: str) -> str:
+        """
+        Calls Gemini to generate a structured JSON code patch.
+        Returns raw LLM text response. Raises on unrecoverable API errors.
+        """
+        if not self.api_key or self.api_key.strip() == "" or self.api_key.startswith("mock_"):
+            if self.execution_mode == "mock":
+                return '{"operation":"replace","old_code":"// placeholder","new_code":"// fixed placeholder","reason":"Mock Gemini patch for testing"}'
+            raise RuntimeError("GEMINI_NOT_CONFIGURED: GEMINI_API_KEY is missing or invalid.")
+
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
+        combined_prompt = f"{prompt_system}\n\n{prompt_user}"
+        payload = {
+            "contents": [{"parts": [{"text": combined_prompt}]}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "response_mime_type": "application/json",
+            },
+        }
+
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                res = client.post(endpoint, json=payload)
+                if res.status_code == 200:
+                    data = res.json()
+                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                raise RuntimeError(f"GEMINI_HTTP_{res.status_code}: {res.text[:150]}")
+        except httpx.TimeoutException:
+            raise RuntimeError("GEMINI_TIMEOUT: Request timed out after 30s.")
+

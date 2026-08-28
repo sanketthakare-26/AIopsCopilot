@@ -1,10 +1,10 @@
 """
-AI Ops Copilot - Python Agent Service (Stage 2)
+AI Ops Copilot - Python Agent Service (Stage 3)
 Houses the LangGraph stateful multi-agent system:
 - Detector Agent
 - Root-Cause Agent (Chroma RAG Vector DB Search & External LLM Fallback)
-- Fix-Suggester Agent
-- Executor Interface Placeholder
+- Fix-Suggester Agent (Real source fetch + structured PatchProposal generation)
+- Executor Interface
 """
 from fastapi import FastAPI, HTTPException, Body
 from pydantic import BaseModel, Field
@@ -62,6 +62,9 @@ def analyze_incident_endpoint(payload: AnalyzeRequestPayload = Body(...)):
             "root_cause_result": {},
             "external_ai_result": {},
             "fix_suggestion": {},
+            "patch_proposal": None,
+            "source_file_content": None,
+            "patch_error_code": None,
             "confidence_score": 0.0,
             "risk_level": "low",
             "approval_status": "none",
@@ -84,6 +87,8 @@ def analyze_incident_endpoint(payload: AnalyzeRequestPayload = Body(...)):
             "root_cause_result": final_state["root_cause_result"],
             "external_ai_result": final_state["external_ai_result"],
             "fix_suggestion": final_state["fix_suggestion"],
+            "patch_proposal": final_state.get("patch_proposal"),
+            "patch_error_code": final_state.get("patch_error_code"),
             "confidence_score": final_state["confidence_score"],
             "risk_level": final_state["risk_level"],
             "approval_status": final_state["approval_status"],

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'react-style-wrapper'; // Wait, let's keep original import: axios from 'axios'
 import axios from 'axios';
 import { Search, Loader2, AlertCircle, CheckCircle2, Layers } from 'lucide-react';
 import { Incident } from '../types/incident';

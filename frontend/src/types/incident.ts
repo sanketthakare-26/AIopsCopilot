@@ -1,14 +1,35 @@
 export type IncidentStatus =
+  // Analysis pipeline
   | 'new'
   | 'analyzing'
   | 'classified'
   | 'investigating'
+  // Approval workflow
   | 'pending_approval'
+  | 'WAITING_APPROVAL'
   | 'approved'
-  | 'executing'
-  | 'resolved'
+  | 'APPROVED'
   | 'rejected'
-  | 'failed';
+  // Executor granular stages
+  | 'executing'
+  | 'VALIDATING'
+  | 'FETCHING_SOURCE'
+  | 'CREATING_BRANCH'
+  | 'APPLYING_PATCH'
+  | 'COMMITTING'
+  | 'COMMIT_CREATED'
+  | 'CREATING_PR'
+  | 'PR_CREATED'
+  | 'TESTING'
+  | 'TEST_FAILED'
+  | 'DEPLOYING'
+  | 'VERIFYING'
+  // Terminal
+  | 'resolved'
+  | 'RESOLVED'
+  | 'failed'
+  | 'FAILED'
+  | 'MANUAL_INTERVENTION_REQUIRED';
 
 export type IncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -66,16 +87,7 @@ export interface AffectedFile {
   location?: string;
   intended_change?: string;
   reason?: string;
-}
-
-export interface FixSuggestion {
-  suggested_fix?: string;
-  steps?: string[];
-  confidence_score?: number;
-  risk_level?: string;
-  requires_code_change?: boolean;
-  files_affected?: AffectedFile[];
-  verification_steps?: string[];
+  has_patch?: boolean;
 }
 
 export interface PatchDetails {
@@ -85,6 +97,21 @@ export interface PatchDetails {
   new_code?: string;
   diff?: string;
   reason?: string;
+}
+
+export interface FixSuggestion {
+  suggested_fix?: string;
+  likely_root_cause?: string;
+  source_note?: string;
+  patch_available?: boolean;
+  patch_error_code?: string;
+  steps?: string[];
+  confidence_score?: number;
+  risk_level?: string;
+  requires_code_change?: boolean;
+  files_affected?: AffectedFile[];
+  verification_steps?: string[];
+  patch_details?: PatchDetails;
 }
 
 export interface BeforeAfterTelemetry {
@@ -99,6 +126,7 @@ export interface Incident {
   id: string;
   _id?: string;
   url: string;
+  project_id?: string;
   raw_alert?: any;
   page_title?: string;
   http_status?: number;
@@ -130,9 +158,15 @@ export interface Incident {
   github_branch?: string;
   github_pr_url?: string;
   github_pr_number?: number;
+  commit_sha?: string;
   attempt_count?: number;
   before_after_telemetry?: BeforeAfterTelemetry;
   action_taken?: string;
+  // Executor diagnostics — populated on failure
+  executorErrorCode?: string;
+  executorErrorMessage?: string;
+  executorStage?: string;
+  githubResponseStatus?: number;
   created_at: string;
   updated_at: string;
   resolved_at?: string;
