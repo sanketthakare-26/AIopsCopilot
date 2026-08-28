@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Incident } from '../models/Incident.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { MonitoredProject } from '../models/MonitoredProject.js';
 import { runWebAnalyzer } from '../services/webAnalyzer.js';
 import { normalizeErrorData } from '../services/errorNormalizer.js';
 import { runControlledExecutor, createAuditRecord } from '../services/executorService.js';
@@ -12,25 +13,37 @@ import { runControlledExecutor, createAuditRecord } from '../services/executorSe
  */
 export async function createAlert(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { url, raw_alert, repository_config } = req.body;
+    const { url, raw_alert, repository_config, project_id } = req.body;
+
+    // Build repository_config: prefer project-scoped config over submitted payload
+    let resolvedRepoConfig = repository_config || null;
+    let resolvedProjectId = project_id || null;
+
+    if (project_id) {
+      const project = await MonitoredProject.findById(project_id);
+      if (project) {
+        resolvedRepoConfig = {
+          provider: 'github',
+          owner: project.repo_owner,
+          repository: project.repo_name,
+          branch: project.default_branch,
+        };
+        resolvedProjectId = project._id;
+      }
+    }
 
     // 1. Create initial incident record (status: new)
     const incident = new Incident({
       url,
+      project_id: resolvedProjectId,
       raw_alert: raw_alert || { alert_source: 'web_dashboard', submitted_url: url },
       status: 'new',
       affected_page: url,
-      repository_config: repository_config || {
-        provider: 'github',
-        owner: 'devops-team',
-        repository: 'ai-ops-copilot',
-        branch: 'main',
-      },
+      repository_config: resolvedRepoConfig,
     });
 
     await incident.save();
     await createAuditRecord(incident.id, 'INCIDENT_CREATED', 'info', `Alert submitted for URL: ${url}`);
-
     // 2. Transition status to 'analyzing'
     incident.status = 'analyzing';
     await incident.save();
@@ -70,6 +83,7 @@ export async function createAlert(req: Request, res: Response, next: NextFunctio
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           incident_id: incident.id,
+          project_id: incident.project_id ? incident.project_id.toString() : null,
           url: incident.url,
           raw_web_analysis: analyzerResult,
           normalized_error: normalized,

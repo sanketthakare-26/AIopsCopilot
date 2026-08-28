@@ -18,6 +18,7 @@ class AgentState(TypedDict):
 
     # 1. Primary Identifiers & Inputs
     incident_id: str                   # Unique MongoDB incident ID
+    project_id: Optional[str]          # MonitoredProject ID (None for legacy incidents)
     url: str                           # Target website URL analyzed
 
     # 2. Raw & Normalized Web Evidence

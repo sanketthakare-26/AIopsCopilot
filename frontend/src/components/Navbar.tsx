@@ -1,9 +1,9 @@
 import React from 'react';
-import { Activity, ShieldAlert, Cpu, FolderGit2, Sliders } from 'lucide-react';
+import { Activity, ShieldAlert, Cpu, FolderGit2, Sliders, LayoutGrid } from 'lucide-react';
 
 interface NavbarProps {
-  activeTab: 'dashboard' | 'incidents' | 'repoconfig' | 'settings';
-  setActiveTab: (tab: 'dashboard' | 'incidents' | 'repoconfig' | 'settings') => void;
+  activeTab: 'dashboard' | 'incidents' | 'repoconfig' | 'settings' | 'projects';
+  setActiveTab: (tab: 'dashboard' | 'incidents' | 'repoconfig' | 'settings' | 'projects') => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab }) => {
@@ -24,6 +24,17 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab }) => {
         </div>
 
         <nav className="flex items-center space-x-2 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('projects')}
+            className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === 'projects'
+                ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>Projects</span>
+          </button>
           <button
             onClick={() => setActiveTab('dashboard')}
             className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
@@ -73,3 +84,4 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab }) => {
     </header>
   );
 };
+

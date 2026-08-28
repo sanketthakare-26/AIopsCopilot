@@ -144,7 +144,7 @@ export async function testAIConnection(req: Request, res: Response, next: NextFu
 export async function testGitHubConnection(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const cred = credentialService.getCredential('github') || {};
-    const token = req.body.githubToken || cred.githubToken || process.env.GITHUB_TOKEN;
+    const token = req.body.githubToken !== undefined ? req.body.githubToken : (cred.githubToken || process.env.GITHUB_TOKEN);
     const owner = req.body.githubOwner || cred.githubOwner || process.env.GITHUB_OWNER || 'devops-team';
     const repo = req.body.githubRepo || cred.githubRepo || process.env.GITHUB_REPOSITORY || 'ai-ops-copilot';
 

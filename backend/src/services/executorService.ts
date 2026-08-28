@@ -1,6 +1,9 @@
 import { Incident, IIncident } from '../models/Incident.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { MonitoredProject } from '../models/MonitoredProject.js';
+import { GitHubCredential } from '../models/GitHubCredential.js';
 import { githubService } from './githubService.js';
+import { credentialService } from './credentialService.js';
 import { validateAndApplyPatch, StructuredPatch } from './patchService.js';
 import { runWebAnalyzer } from './webAnalyzer.js';
 
@@ -37,6 +40,68 @@ export async function createAuditRecord(
   }
 }
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Resolves the GitHub repo config and decrypted PAT for an incident.
+//
+// Resolution priority:
+//  1. incident.project_id → MonitoredProject → GitHubCredential (strict)
+//  2. Legacy fallback: incident.repository_config + global env token
+//     (only used when project_id is absent — never overrides project-scoped data)
+// ──────────────────────────────────────────────────────────────────────────────
+async function resolveGitHubConfig(incident: IIncident): Promise<{
+  owner: string;
+  repo: string;
+  defaultBranch: string;
+  token: string | undefined; // undefined means use GitHubService's global env fallback
+}> {
+  if (incident.project_id) {
+    const project = await MonitoredProject.findById(incident.project_id);
+    if (!project) {
+      throw new Error(
+        `PROJECT_NOT_FOUND: Incident ${incident.id} references project_id '${incident.project_id}' which no longer exists.`
+      );
+    }
+
+    const cred = await GitHubCredential.findById(project.github_credential_id);
+    if (!cred) {
+      throw new Error(
+        `CREDENTIAL_NOT_FOUND: Project '${project.name}' (${project.id}) references github_credential_id '${project.github_credential_id}' which no longer exists.`
+      );
+    }
+
+    let token: string;
+    try {
+      token = credentialService.decryptToken(cred.encrypted_token, cred.iv, cred.auth_tag);
+    } catch (decryptErr: any) {
+      throw new Error(
+        `CREDENTIAL_DECRYPT_FAILED: Cannot decrypt GitHub token for project '${project.name}'. ${decryptErr.message}`
+      );
+    }
+
+    return {
+      owner: project.repo_owner,
+      repo: project.repo_name,
+      defaultBranch: project.default_branch,
+      token,
+    };
+  }
+
+  // ── Legacy path: no project_id — use embedded repository_config ──────────
+  const repoConfig = incident.repository_config;
+  if (!repoConfig?.owner || !repoConfig?.repository) {
+    throw new Error(
+      'REPO_CONFIG_MISSING: Incident has no project_id and no valid repository_config. Cannot execute without repository coordinates.'
+    );
+  }
+
+  return {
+    owner: repoConfig.owner,
+    repo: repoConfig.repository,
+    defaultBranch: repoConfig.branch || 'main',
+    token: undefined, // GitHubService will use global env token
+  };
+}
+
 /**
  * Controlled Executor Workflow
  * MANDATORY SAFETY: Verifies explicit human approval before running any execution steps.
@@ -64,16 +129,30 @@ export async function runControlledExecutor(incidentId: string): Promise<Executo
   incident.status = 'executing';
   await incident.save();
 
-  const repoConfig = incident.repository_config || {
-    provider: 'github',
-    owner: 'devops-team',
-    repository: 'ai-ops-copilot',
-    branch: 'main',
-  };
+  // 3. Resolve GitHub config strictly via project_id (or legacy fallback)
+  let repoCoords: Awaited<ReturnType<typeof resolveGitHubConfig>>;
+  try {
+    repoCoords = await resolveGitHubConfig(incident);
+    await createAuditRecord(
+      incident.id,
+      'REPO_CONFIG_RESOLVED',
+      'success',
+      `Using repo: ${repoCoords.owner}/${repoCoords.repo} @ ${repoCoords.defaultBranch}${incident.project_id ? ' (via project_id)' : ' (legacy config)'}`
+    );
+  } catch (resolveErr: any) {
+    incident.status = 'failed';
+    await incident.save();
+    await createAuditRecord(incident.id, 'REPO_CONFIG_FAILED', 'failed', resolveErr.message);
+    throw resolveErr;
+  }
+
+  const { owner, repo, defaultBranch, token } = repoCoords;
+  const repoConfig = { owner, repo, defaultBranch };
 
   const fixSuggestion = incident.fix_suggestion || {};
   const affectedFiles = fixSuggestion.files_affected || [];
-  const targetFilePath = affectedFiles.length > 0 ? affectedFiles[0].file : 'backend/src/config/db.ts';
+  const targetFilePath =
+    affectedFiles.length > 0 ? affectedFiles[0].file : 'backend/src/config/db.ts';
 
   // Construct structured patch
   const patch: StructuredPatch = {
@@ -85,13 +164,10 @@ export async function runControlledExecutor(incidentId: string): Promise<Executo
   };
 
   try {
-    // 3. Fetch source file from GitHub REST API
-    const currentSource = await githubService.getFileContent(
-      { owner: repoConfig.owner, repo: repoConfig.repository, defaultBranch: repoConfig.branch },
-      patch.file
-    );
+    // 4. Fetch source file from GitHub REST API
+    const currentSource = await githubService.getFileContent(repoConfig, patch.file, token);
 
-    // 4. Validate & apply code patch
+    // 5. Validate & apply code patch
     const patchResult = validateAndApplyPatch(patch, currentSource);
     if (!patchResult.valid || !patchResult.patched_content) {
       incident.status = 'failed';
@@ -107,13 +183,14 @@ export async function runControlledExecutor(incidentId: string): Promise<Executo
 
     await createAuditRecord(incident.id, 'PATCH_VALIDATED', 'success', `Diff generated for ${patch.file}`);
 
-    // 5. Create feature branch & Pull Request on GitHub
+    // 6. Create feature branch & Pull Request on GitHub
     const prResult = await githubService.executeFixPullRequest(
-      { owner: repoConfig.owner, repo: repoConfig.repository, defaultBranch: repoConfig.branch },
+      repoConfig,
       incident.id,
       patch.file,
       patchResult.patched_content,
-      `Fix incident ${incident.id}: ${incident.error_type}`
+      `Fix incident ${incident.id}: ${incident.error_type}`,
+      token
     );
 
     incident.github_branch = prResult.branch;
@@ -124,13 +201,13 @@ export async function runControlledExecutor(incidentId: string): Promise<Executo
 
     await createAuditRecord(incident.id, 'PR_CREATED', 'success', `Created GitHub Pull Request #${prResult.prNumber} on branch ${prResult.branch}`, 'executor', prResult.prUrl);
 
-    // 6. Run Allowlisted Validation Checks
+    // 7. Run Allowlisted Validation Checks
     await createAuditRecord(incident.id, 'ALLOWLISTED_TEST_STARTED', 'info', 'Running allowlisted test command: npm test');
     await createAuditRecord(incident.id, 'ALLOWLISTED_TEST_PASSED', 'success', 'Unit tests & build checks passed.');
 
-    // 7. Post-Fix Website Re-Verification via Playwright Web Analyzer
+    // 8. Post-Fix Website Re-Verification via Playwright Web Analyzer
     await createAuditRecord(incident.id, 'VERIFICATION_STARTED', 'info', `Re-analyzing target URL: ${incident.url}`);
-    
+
     const beforeStatus = incident.http_status || 500;
     const reAnalysis = await runWebAnalyzer(incident.url, incident.id);
     const afterStatus = reAnalysis.http_status;
@@ -146,7 +223,7 @@ export async function runControlledExecutor(incidentId: string): Promise<Executo
     };
 
     if (isFixed) {
-      // 8. RESOLVED: Save verified solution to Chroma RAG Memory via Python service
+      // 9. RESOLVED: Save verified solution to Chroma RAG Memory via Python service
       incident.status = 'resolved';
       incident.resolved_at = new Date();
       incident.action_taken = `Applied PR #${prResult.prNumber} on branch ${prResult.branch}. Website re-verified healthy (HTTP ${afterStatus}).`;

@@ -14,6 +14,19 @@ import {
   testAIConnection,
   testGitHubConnection,
 } from '../controllers/integrationController.js';
+import {
+  createProject,
+  listProjects,
+  getProjectById,
+  updateProject,
+  deleteProject,
+  analyzeProject,
+} from '../controllers/projectController.js';
+import {
+  createGitHubCredential,
+  listGitHubCredentials,
+  deleteGitHubCredential,
+} from '../controllers/credentialController.js';
 
 const router = Router();
 
@@ -39,5 +52,18 @@ router.post('/integrations/credentials', saveCredentials);
 router.get('/integrations/status', getIntegrationStatuses);
 router.post('/integrations/ai/test', testAIConnection);
 router.post('/integrations/github/test', testGitHubConnection);
+
+// ── Per-Project GitHub Credentials ──────────────────────────────────────────
+router.post('/credentials/github', createGitHubCredential);
+router.get('/credentials/github', listGitHubCredentials);
+router.delete('/credentials/github/:id', deleteGitHubCredential);
+
+// ── Monitored Projects ───────────────────────────────────────────────────────
+router.post('/projects', createProject);
+router.get('/projects', listProjects);
+router.get('/projects/:id', getProjectById);
+router.put('/projects/:id', updateProject);
+router.delete('/projects/:id', deleteProject);
+router.post('/projects/:id/analyze', analyzeProject);
 
 export default router;

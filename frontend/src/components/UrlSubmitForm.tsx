@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import axios from 'react-style-wrapper'; // Wait, let's keep original import: axios from 'axios'
 import axios from 'axios';
-import { Search, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Search, Loader2, AlertCircle, CheckCircle2, Layers } from 'lucide-react';
 import { Incident } from '../types/incident';
+
+interface Project {
+  id: string;
+  name: string;
+  url: string;
+}
 
 interface UrlSubmitFormProps {
   onIncidentCreated?: (incident: Incident) => void;
@@ -9,9 +16,41 @@ interface UrlSubmitFormProps {
 
 export const UrlSubmitForm: React.FC<UrlSubmitFormProps> = ({ onIncidentCreated }) => {
   const [url, setUrl] = useState('');
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastSubmittedIncident, setLastSubmittedIncident] = useState<Incident | null>(null);
+
+  useEffect(() => {
+    const fetchProjects = async () => {
+      try {
+        setLoadingProjects(true);
+        const res = await axios.get('/api/projects');
+        if (res.data.success) {
+          setProjects(res.data.projects);
+        }
+      } catch (err) {
+        console.error('Failed to fetch projects in UrlSubmitForm:', err);
+      } finally {
+        setLoadingProjects(false);
+      }
+    };
+    fetchProjects();
+  }, []);
+
+  const handleProjectChange = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    if (projectId) {
+      const proj = projects.find((p) => p.id === projectId);
+      if (proj) {
+        setUrl(proj.url);
+      }
+    } else {
+      setUrl('');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +64,12 @@ export const UrlSubmitForm: React.FC<UrlSubmitFormProps> = ({ onIncidentCreated 
     setLastSubmittedIncident(null);
 
     try {
-      const response = await axios.post('/api/alerts', { url: url.trim() });
+      const payload: Record<string, any> = { url: url.trim() };
+      if (selectedProjectId) {
+        payload.project_id = selectedProjectId;
+      }
+
+      const response = await axios.post('/api/alerts', payload);
       if (response.data.success) {
         const incident: Incident = response.data.data;
         setLastSubmittedIncident(incident);
@@ -45,18 +89,39 @@ export const UrlSubmitForm: React.FC<UrlSubmitFormProps> = ({ onIncidentCreated 
   };
 
   return (
-    <div className="glass-panel p-6 rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl">
-      <div className="mb-4">
+    <div className="glass-panel p-6 rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl space-y-4">
+      <div>
         <h2 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
           <Search className="w-5 h-5 text-cyan-400" />
           Trigger Incident Web Analysis
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Submit any website URL. Playwright Web Analyzer will inspect response codes, DOM text, browser console, and network errors.
+          Submit any website URL or choose a configured monitored project to execute with project-scoped branch credentials.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Project Dropdown selection */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-slate-500" />
+            Associated Project (Optional)
+          </label>
+          <select
+            value={selectedProjectId}
+            onChange={(e) => handleProjectChange(e.target.value)}
+            disabled={loading || loadingProjects}
+            className="w-full bg-[#0D131F] border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/80 transition-colors font-mono"
+          >
+            <option value="">-- No Project (Legacy Analysis Mode) --</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.url})
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <input
@@ -64,8 +129,8 @@ export const UrlSubmitForm: React.FC<UrlSubmitFormProps> = ({ onIncidentCreated 
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://example.com"
-              disabled={loading}
-              className="w-full px-4 py-3 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 font-mono text-sm transition-all"
+              disabled={loading || !!selectedProjectId}
+              className="w-full px-4 py-3 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 font-mono text-sm transition-all disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <button
@@ -112,3 +177,4 @@ export const UrlSubmitForm: React.FC<UrlSubmitFormProps> = ({ onIncidentCreated 
     </div>
   );
 };
+

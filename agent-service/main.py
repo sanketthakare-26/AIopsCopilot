@@ -22,6 +22,7 @@ app = FastAPI(
 
 class AnalyzeRequestPayload(BaseModel):
     incident_id: str = Field(description="Unique Mongo Incident ID")
+    project_id: Optional[str] = Field(default=None, description="MonitoredProject ID (None for legacy incidents)")
     url: str = Field(description="Target site URL")
     raw_web_analysis: Dict[str, Any] = Field(default_factory=dict, description="Playwright analyzer output")
     normalized_error: Dict[str, Any] = Field(default_factory=dict, description="Normalized error representation")
@@ -49,6 +50,7 @@ def analyze_incident_endpoint(payload: AnalyzeRequestPayload = Body(...)):
     try:
         initial_state: AgentState = {
             "incident_id": payload.incident_id,
+            "project_id": payload.project_id,
             "url": payload.url,
             "raw_web_analysis": payload.raw_web_analysis,
             "normalized_error": payload.normalized_error,

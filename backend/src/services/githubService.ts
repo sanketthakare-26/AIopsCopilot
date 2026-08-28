@@ -25,21 +25,22 @@ export class GitHubService {
     this.executionMode = (process.env.EXECUTION_MODE || 'real').toLowerCase();
   }
 
-  private getEffectiveToken(): string {
+  private getEffectiveToken(explicitToken?: string): string {
+    if (explicitToken && explicitToken.trim() !== '') return explicitToken;
     const cred = credentialService.getCredential('github') || {};
     return cred.githubToken || process.env.GITHUB_TOKEN || '';
   }
 
-  public isMockMode(): boolean {
-    const token = this.getEffectiveToken();
+  public isMockMode(explicitToken?: string): boolean {
+    const token = this.getEffectiveToken(explicitToken);
     return this.executionMode === 'mock' || !token || token === 'mock_token';
   }
 
   /**
    * Retrieves content of a file from target repository branch
    */
-  async getFileContent(config: GitHubRepoConfig, filePath: string): Promise<string> {
-    const token = this.getEffectiveToken();
+  async getFileContent(config: GitHubRepoConfig, filePath: string, explicitToken?: string): Promise<string> {
+    const token = this.getEffectiveToken(explicitToken);
 
     // 1. Production Mode Safety Check: Throw explicit error if token is missing
     if (!token || token.trim() === '' || token === 'mock_token') {
@@ -76,9 +77,10 @@ export class GitHubService {
     incidentId: string,
     filePath: string,
     patchedContent: string,
-    commitMessage: string
+    commitMessage: string,
+    explicitToken?: string
   ): Promise<GitHubPRResult> {
-    const token = this.getEffectiveToken();
+    const token = this.getEffectiveToken(explicitToken);
     const branchName = `ai-ops/fix-${incidentId.substring(0, 8)}`;
 
     if (!token || token.trim() === '' || token === 'mock_token') {

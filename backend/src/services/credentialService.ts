@@ -177,6 +177,41 @@ export class CredentialService {
     });
     this.saveToDisk();
   }
+
+  // ─── Per-project token encryption ────────────────────────────────────────────
+
+  /**
+   * Encrypts a raw GitHub PAT for per-project storage in MongoDB.
+   * Returns ciphertext, iv, and auth_tag — all as hex strings.
+   * The raw token is NEVER stored.
+   */
+  public encryptToken(rawToken: string): { encrypted_token: string; iv: string; auth_tag: string } {
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv(ALGORITHM, getDerivedKey(), iv);
+    let encrypted = cipher.update(rawToken, 'utf8', 'hex');
+    encrypted += cipher.final('hex');
+    return {
+      encrypted_token: encrypted,
+      iv: iv.toString('hex'),
+      auth_tag: cipher.getAuthTag().toString('hex'),
+    };
+  }
+
+  /**
+   * Decrypts a stored per-project GitHub PAT.
+   * Throws if decryption fails (tampered data or wrong key).
+   */
+  public decryptToken(encrypted_token: string, iv: string, auth_tag: string): string {
+    const decipher = crypto.createDecipheriv(
+      ALGORITHM,
+      getDerivedKey(),
+      Buffer.from(iv, 'hex')
+    );
+    decipher.setAuthTag(Buffer.from(auth_tag, 'hex'));
+    let decrypted = decipher.update(encrypted_token, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+    return decrypted;
+  }
 }
 
 export const credentialService = new CredentialService();

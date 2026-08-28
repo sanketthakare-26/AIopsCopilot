@@ -1,4 +1,4 @@
-import { Schema, model, Document } from 'mongoose';
+import { Schema, model, Document, Types } from 'mongoose';
 
 export type IncidentStatus =
   | 'new'
@@ -55,6 +55,9 @@ export interface IBeforeAfterTelemetry {
 
 export interface IIncident extends Document {
   url: string;
+  /** Optional reference to MonitoredProject. When present, executor resolves
+   *  GitHub credentials/repo coords from the project — never from global env. */
+  project_id?: Types.ObjectId;
   raw_alert?: Record<string, any> | string;
   page_title?: string;
   http_status?: number;
@@ -121,6 +124,13 @@ const IncidentSchema = new Schema<IIncident>(
       type: String,
       required: [true, 'URL is required'],
       trim: true,
+    },
+    /** Optional: links this incident to a MonitoredProject for project-scoped execution */
+    project_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'MonitoredProject',
+      default: null,
+      index: true,
     },
     raw_alert: {
       type: Schema.Types.Mixed,
